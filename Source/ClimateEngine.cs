@@ -54,6 +54,32 @@ namespace DynamicClimate
         uint forcedUntil;
         uint lastSnowFrame;
 
+        // ---- day-to-day weather: a "weather day" lasts a tenth of a day/night cycle or one calendar day,
+        // whichever is longer. Vanilla: a tenth of a cycle (measured in game 2026-12-18: a cycle is about
+        // 3.5 months on the calendar, so about 11 days). With the Real Time mod
+        // (one calendar day per cycle): one calendar day, so the weather then follows the records day by day.
+        // Each weather day stands for one real day: rain or dry from the city's rain persistence, and a
+        // temperature offset from the city's day-to-day spread (docs/dynamic-climate-spec.md, section 19).
+        public float TempAnomaly;          // C added to the normal temperatures today
+        public bool WetDay;                // today is a rain (or snow) day
+        uint nextWeatherDay;
+        DateTime weatherDayStart;
+        const uint WeatherDaysPerCycle = 10;
+        ColossalFramework.Math.Randomizer weatherRandom = new ColossalFramework.Math.Randomizer(DateTime.Now.Ticks);
+
+        // ---- for farming mods (ClimateBoard version 3): rain this month against the normal, and frost.
+        // Counted per weather day; a game month has only about 3 weather days in vanilla, so the ratio moves in big steps.
+        public float RainRatioThisMonth = 1f;  // share of rain days this month / the normal share (1 = normal)
+        public float RainRatioLastMonth = 1f;
+        public int WeatherDaysThisMonth;
+        public float MinTempToday = 99f;       // lowest temperature in the current weather day, C
+        public bool FrostToday;                // it went down to 0 C or below in the current weather day
+        int statMonth = -1, monthWet;
+        bool dayOpen, dayWet;
+        const float GameSpread = 1.44f;    // SD of the game's own +-2.5 C choice inside the day / night range
+
+        public const string RonyaModName = "Season mod by Ronya";
+
         bool hasPos;
         float lastPos;
         uint tick;
@@ -87,6 +113,7 @@ namespace DynamicClimate
         void Init()
         {
             ClimateControlPresent = DetectClimateControl();
+            HandOverGroundToRonya(DetectRonya());
             WeatherManager wm = Singleton<WeatherManager>.instance;
             props = wm.m_properties;
             if (props != null)
@@ -133,6 +160,46 @@ namespace DynamicClimate
             if (c == null) c = ClimateData.ForTheme(Singleton<SimulationManager>.instance.m_metaData.m_environment);
             City = c;
             lastTargetRain = -1f;
+            TempAnomaly = 0f;
+            nextWeatherDay = 0;
+            statMonth = -1; monthWet = 0; WeatherDaysThisMonth = 0; dayOpen = false;
+            RainRatioThisMonth = 1f; RainRatioLastMonth = 1f; MinTempToday = 99f; FrostToday = false;
+        }
+
+        /// <summary>
+        /// Season mod by Ronya whitens the ground (and the trees) in winter by itself. When it is enabled,
+        /// Dynamic Climate leaves the ground to it (agreed with its author, 2026-12-17), through the same
+        /// hand-off other mods use (ClimateBoard.Claim). Checked again on every city load.
+        /// </summary>
+        static void HandOverGroundToRonya(bool ronya)
+        {
+            if (ronya)
+            {
+                if (ClimateBoard.GroundSnowDrawnBy != RonyaModName && ClimateBoard.Claim("groundSnow", RonyaModName))
+                    Debug.Log("[DynamicClimate] Season mod by Ronya is enabled: the white ground is left to it");
+            }
+            else if (ClimateBoard.GroundSnowDrawnBy == RonyaModName) ClimateBoard.Release("groundSnow", RonyaModName);
+        }
+
+        static bool DetectRonya()
+        {
+            try
+            {
+                foreach (PluginManager.PluginInfo p in Singleton<PluginManager>.instance.GetPluginsInfo())
+                {
+                    if (!p.isEnabled) continue;
+                    ICities.IUserMod m = p.userModInstance as ICities.IUserMod;
+                    if (m == null) continue;
+                    string ns = m.GetType().Namespace;
+                    if (ns == "SeasonalGroundClean") return true;
+                    if (m.Name != null && m.Name.IndexOf("Season mod by Ronya", StringComparison.OrdinalIgnoreCase) >= 0) return true;
+                }
+            }
+            catch (Exception e)
+            {
+                Debug.LogWarning("[DynamicClimate] plugin scan failed: " + e.Message);
+            }
+            return false;
         }
 
         public static bool SnowfallOwned()
@@ -186,6 +253,7 @@ namespace DynamicClimate
                 WatchRainRoll();
                 if ((tick & 63) != 0) return;
                 UpdatePosition();
+                UpdateWeatherDay();
                 if ((tick & 1023) == 0) MeasurePollution();
                 ApplyClimate();
                 UpdateForcedWeather();
@@ -325,8 +393,8 @@ namespace DynamicClimate
             if (props == null || ClimateControlPresent) return;
 
             Settings s = Settings.I;
-            float tmax = NormalMax + WarmNow;
-            float tmin = NormalMin + WarmNow;
+            float tmax = NormalMax + WarmNow + TempAnomaly;
+            float tmin = NormalMin + WarmNow + TempAnomaly;
             float range = Mathf.Max(1f, tmax - tmin);
             props.m_minTemperatureDay = tmax - 2.5f; props.m_maxTemperatureDay = tmax + 2.5f;
             props.m_minTemperatureNight = tmin - 2.5f; props.m_maxTemperatureNight = tmin + 2.5f;
@@ -335,16 +403,11 @@ namespace DynamicClimate
             float fogT = tmin + 0.25f * range;
             props.m_minTemperatureFog = fogT - 2f; props.m_maxTemperatureFog = fogT + 2f;
 
-            // how often it rains: the share of rain days in the month (the game re-rolls the weather now and then)
-            float days = ClimateData.Monthly(c.RainDays, Pos) * c.RainDayScale;
-            float p = Mathf.Clamp01(days / 30.4f) * 100f;
-            if (WinterMap)
-            {
-                // on winter maps all precipitation is drawn as snow, so keep it to the cold part of the year
-                float mean = (tmax + tmin) * 0.5f;
-                p *= Mathf.Clamp01((3f - mean) / 3f) * s.Snow;
-            }
-            else p *= s.Rain;
+            // how often it rains: the share of rain days in the month (the game re-rolls the weather now and then).
+            // With day-to-day weather on, Dynamic Climate decides each weather day itself and the game's own
+            // re-rolls simply follow it (100 on a rain day, 0 on a dry day).
+            float p = RainShare(tmax, tmin) * 100f;
+            if (s.DayToDay && forcedWeather == 0) p = WetDay ? 100f : 0f;
             int rain = Mathf.Clamp(Mathf.RoundToInt(p), 0, 100);
             props.m_rainProbabilityDay = rain;
             props.m_rainProbabilityNight = rain;
@@ -353,6 +416,133 @@ namespace DynamicClimate
             props.m_cloudProbabilityNight = cloud;
             props.m_fogProbabilityDay = Mathf.Clamp(Mathf.RoundToInt(oFogDay * s.Fog), 0, 100);
             props.m_fogProbabilityNight = Mathf.Clamp(Mathf.RoundToInt(oFogNight * s.Fog), 0, 100);
+        }
+
+        /// <summary>The share of rain days now (0 - 1), with the player's rain / snow settings.</summary>
+        float RainShare(float tmax, float tmin)
+        {
+            Settings s = Settings.I;
+            float days = ClimateData.Monthly(City.RainDays, Pos) * City.RainDayScale;
+            float p = Mathf.Clamp01(days / 30.4f);
+            if (WinterMap)
+            {
+                // on winter maps all precipitation is drawn as snow, so keep it to the cold part of the year
+                float mean = (tmax + tmin) * 0.5f;
+                p *= Mathf.Clamp01((3f - mean) / 3f) * s.Snow;
+            }
+            else p *= s.Rain;
+            return Mathf.Clamp01(p);
+        }
+
+        /// <summary>
+        /// A new weather day: decide rain or dry from the city's rain persistence (scaled so that the share of
+        /// rain days stays as in the monthly data), and move the temperature offset with the city's day-to-day
+        /// spread and carry-over. Runs a few times per day/night cycle.
+        /// </summary>
+        void UpdateWeatherDay()
+        {
+            if (props == null) return;
+            SimulationManager sm = Singleton<SimulationManager>.instance;
+            uint f = sm.m_currentFrameIndex;
+            DateTime now = sm.m_currentGameTime;
+            uint len = (uint)SimulationManager.DAYTIME_FRAMES / WeatherDaysPerCycle;
+            // nextWeatherDay == 0: just started. A big gap or the date going back: a save was loaded - start over.
+            bool started0 = nextWeatherDay == 0;
+            bool framesDone = started0 || f >= nextWeatherDay || nextWeatherDay - f > len;
+            bool dateDone = started0 || now < weatherDayStart || (now - weatherDayStart).TotalDays >= 1.0;
+            if (!(framesDone && dateDone)) { TrackToday(); return; }
+            nextWeatherDay = f + len;
+            if (nextWeatherDay == 0) nextWeatherDay = 1;
+            weatherDayStart = now;
+            CloseDay();
+            if (ClimateControlPresent) { TrackToday(); return; }
+            if (!Settings.I.DayToDay || PreviewMonth >= 0)
+            {
+                TempAnomaly = 0f;
+                TrackToday();
+                return;
+            }
+            CityClimate c = City;
+            // temperature: the game already spreads its choice by about +-2.5 C; add the rest of the real spread
+            float sd = ClimateData.Monthly(c.TempSd, Pos);
+            float carry = Mathf.Clamp(ClimateData.Monthly(c.TempR1, Pos), 0f, 0.95f);
+            float extra = Mathf.Sqrt(Mathf.Max(0f, sd * sd - GameSpread * GameSpread));
+            TempAnomaly = carry * TempAnomaly + Mathf.Sqrt(1f - carry * carry) * extra * Gauss(ref weatherRandom);
+            TempAnomaly = Mathf.Clamp(TempAnomaly, -3f * sd, 3f * sd);
+
+            // rain: a two-state chain (rain after rain / rain after dry). Keep the city's persistence
+            // (d = P(rain after rain) - P(rain after dry)) and set the chances so that the share of rain days
+            // comes out exactly as in the monthly data and the player's rain setting: share = pdw / (1 - d).
+            float share = RainShare(NormalMax + WarmNow + TempAnomaly, NormalMin + WarmNow + TempAnomaly);
+            float d = Mathf.Clamp(ClimateData.Monthly(c.RainPww, Pos) - ClimateData.Monthly(c.RainPdw, Pos), 0f, 0.9f);
+            float pdw = Mathf.Clamp01(share * (1f - d));
+            float pww = Mathf.Clamp01(pdw + d);
+            if (share <= 0f) pww = 0f;
+            float chance = WetDay ? pww : pdw;
+            bool wet = weatherRandom.Int32(10000) < chance * 10000f;
+            if (forcedWeather == 0 && wet != WetDay)
+            {
+                WeatherManager wm = Singleton<WeatherManager>.instance;
+                if (wet)
+                {
+                    wm.m_targetRain = 0.5f;                              // WatchRainRoll picks the strength for the season
+                    wm.m_targetCloud = Mathf.Max(wm.m_targetCloud, 0.85f);
+                }
+                else wm.m_targetRain = 0f;
+            }
+            WetDay = wet;
+            TrackToday();
+            if (Settings.I.DebugLog)
+                Log("weather day: " + (wet ? "rain" : "dry") + " chance=" + chance.ToString("0.00") + " share=" + share.ToString("0.00")
+                    + " anomaly=" + TempAnomaly.ToString("+0.0;-0.0") + " sd=" + sd.ToString("0.0"));
+        }
+
+        /// <summary>The weather day that just ended counts towards this month's rain.</summary>
+        void CloseDay()
+        {
+            if (dayOpen && PreviewMonth < 0)
+            {
+                RollMonth();
+                WeatherDaysThisMonth++;
+                if (dayWet) monthWet++;
+                float normal = Mathf.Clamp01(ClimateData.Monthly(City.RainDays, Pos) * City.RainDayScale / 30.4f);
+                if (normal > 0.001f) RainRatioThisMonth = Mathf.Clamp(monthWet / (WeatherDaysThisMonth * normal), 0f, 5f);
+                else RainRatioThisMonth = monthWet > 0 ? 5f : 1f;
+            }
+            dayOpen = true;
+            dayWet = false;
+            MinTempToday = CurrentTemperature;
+            FrostToday = MinTempToday <= 0f;
+        }
+
+        /// <summary>Follows the current weather day: lowest temperature, frost, and whether it rained.</summary>
+        void TrackToday()
+        {
+            if (PreviewMonth >= 0) return;
+            RollMonth();
+            float t = CurrentTemperature;
+            if (t < MinTempToday) MinTempToday = t;
+            FrostToday = MinTempToday <= 0f;
+            bool ours = Settings.I.DayToDay && !ClimateControlPresent && forcedWeather == 0;
+            if (ours ? WetDay : Singleton<WeatherManager>.instance.m_currentRain > 0.05f) dayWet = true;
+        }
+
+        void RollMonth()
+        {
+            int m = Mathf.Clamp((int)Mathf.Floor(Pos), 0, 11);
+            if (m == statMonth) return;
+            if (statMonth >= 0) RainRatioLastMonth = WeatherDaysThisMonth > 0 ? RainRatioThisMonth : 1f;
+            statMonth = m;
+            monthWet = 0;
+            WeatherDaysThisMonth = 0;
+            RainRatioThisMonth = 1f;
+        }
+
+        static float Gauss(ref ColossalFramework.Math.Randomizer r)
+        {
+            float u1 = (r.Int32(1000000) + 1) / 1000001f;
+            float u2 = r.Int32(1000000) / 1000000f;
+            return Mathf.Sqrt(-2f * Mathf.Log(u1)) * Mathf.Cos(2f * Mathf.PI * u2);
         }
 
         /// <summary>
@@ -377,11 +567,10 @@ namespace DynamicClimate
                 if (In(PeriodKind.Rainy)) heavy *= 1.5f;
                 if (SnowFalling) heavy = 0f;                         // no thunder snow
                 heavy = Mathf.Clamp01(heavy);
-                ColossalFramework.Math.Randomizer r = Singleton<SimulationManager>.instance.m_randomizer;
-                bool storm = r.Int32(10000) < heavy * 10000f;
-                if (In(PeriodKind.Tsuyu) && !storm) t = 0.25f + r.Int32(3000) * 0.0001f;      // 0.25 - 0.55
-                else if (storm) t = 0.82f + r.Int32(1800) * 0.0001f;                           // 0.82 - 1.00
-                else t = 0.25f + r.Int32(5400) * 0.0001f;                                      // 0.25 - 0.79
+                bool storm = weatherRandom.Int32(10000) < heavy * 10000f;
+                if (In(PeriodKind.Tsuyu) && !storm) t = 0.25f + weatherRandom.Int32(3000) * 0.0001f;      // 0.25 - 0.55
+                else if (storm) t = 0.82f + weatherRandom.Int32(1800) * 0.0001f;                           // 0.82 - 1.00
+                else t = 0.25f + weatherRandom.Int32(5400) * 0.0001f;                                      // 0.25 - 0.79
                 wm.m_targetRain = t;
             }
             lastTargetRain = t;
@@ -508,12 +697,8 @@ namespace DynamicClimate
         public SeasonKind SeasonAt(float pos)
         {
             int m = ((int)Mathf.Floor(pos) % 12 + 12) % 12; // 0 = Jan
-            if (City.Tropical)
-            {
-                if (m >= 2 && m <= 3) return SeasonKind.Hot;
-                if (m >= 4 && m <= 9) return SeasonKind.Wet;
-                return SeasonKind.Cool;
-            }
+            if (City.Tropical && City.TropicalSeason != null && City.TropicalSeason.Length == 12)
+                return City.TropicalSeason[m];
             SeasonKind k;
             if (m >= 2 && m <= 4) k = SeasonKind.Spring;
             else if (m >= 5 && m <= 7) k = SeasonKind.Summer;

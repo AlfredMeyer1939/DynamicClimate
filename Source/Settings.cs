@@ -34,6 +34,7 @@ namespace DynamicClimate
         public float Snow = 1f;
         public float Fog = 1f;
         public float Thunder = 1f;
+        public bool DayToDay = true;        // day-to-day weather from the city's records (rain persistence, temperature spread)
 
         // snow on maps that are not winter maps (needs Snowfall)
         public bool SnowAnywhere = true;
@@ -172,6 +173,7 @@ namespace DynamicClimate
                         case "Snow": Snow = Mathf.Clamp(F(v, Snow), 0f, 2f); break;
                         case "Fog": Fog = Mathf.Clamp(F(v, Fog), 0f, 2f); break;
                         case "Thunder": Thunder = Mathf.Clamp(F(v, Thunder), 0f, 2f); break;
+                        case "DayToDay": DayToDay = v == "1"; break;
                         case "SnowAnywhere": SnowAnywhere = v == "1"; break;
                         case "SnowTemp": SnowTemp = Mathf.Clamp(F(v, SnowTemp), -5f, 10f); break;
                         case "SnowStickCycles": SnowStickCycles = Mathf.Clamp(F(v, SnowStickCycles), 0f, 5f); break;
@@ -221,6 +223,7 @@ namespace DynamicClimate
                 l.Add("Snow=" + S(Snow));
                 l.Add("Fog=" + S(Fog));
                 l.Add("Thunder=" + S(Thunder));
+                l.Add("DayToDay=" + (DayToDay ? "1" : "0"));
                 l.Add("SnowAnywhere=" + (SnowAnywhere ? "1" : "0"));
                 l.Add("SnowTemp=" + S(SnowTemp));
                 l.Add("SnowStickCycles=" + S(SnowStickCycles));

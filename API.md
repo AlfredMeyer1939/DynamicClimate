@@ -1,10 +1,10 @@
-# Dynamic Climate & Seasons — API for other mods
+# Dynamic Climate — API for other mods
 
 Dynamic Climate publishes its climate and snow state on a static class, `DynamicClimate.ClimateBoard`.
 Your mod does **not** need a reference to Dynamic Climate: look the class up by name with reflection.
 If Dynamic Climate is not installed, the lookup simply finds nothing and your mod carries on as usual.
 
-Current version: **2** (`ClimateBoard.Version`). Fields are only ever added; existing ones keep their meaning.
+Current version: **3** (`ClimateBoard.Version`). Fields are only ever added; existing ones keep their meaning.
 
 ## 1. Finding the board
 
@@ -88,6 +88,24 @@ simulation thread, so a read from the main thread may see a value one update old
 | `SnowBelow` | float | Below this temperature the precipitation turns to snow (player setting) |
 | `FallingSnowDrawnBy`, `GroundSnowDrawnBy` | string | Who draws that part: `""` = Dynamic Climate, otherwise the mod name given to `Claim` |
 
+### Today's weather (version 3)
+Dynamic Climate decides a "weather day" that lasts a tenth of a day/night cycle or one calendar day,
+whichever is longer: about 11 calendar days in the vanilla game, exactly one day with the Real Time mod.
+Each one stands for one real day of the chosen city: rain or dry, and how warm or cool.
+| Field | Type | Meaning |
+|---|---|---|
+| `TempAnomaly` | float | °C: how much warmer (+) or colder (−) than normal today is. Already included in `Temperature`. 0 when the player turns day-to-day weather off |
+| `WetDay` | bool | Today is a rain (or snow) day. The game's rain follows it, fading in and out |
+
+### For farming and other mods (version 3)
+| Field | Type | Meaning |
+|---|---|---|
+| `RainRatioThisMonth` | float | Rain days so far this month against the city's normal share: 1 = normal, 0.5 = half as many, up to 5. Includes the player's rain setting, so a lower setting reads as drier. 1 until the first weather day of the month has ended |
+| `RainRatioLastMonth` | float | The same for the whole previous month |
+| `WeatherDaysThisMonth` | int | How many weather days `RainRatioThisMonth` is based on. In the vanilla game a month has only about 3, so the ratio moves in big steps (average it over a season if you need something smooth); with Real Time about 30 |
+| `MinTempToday` | float | °C: the lowest temperature in the current weather day |
+| `FrostToday` | bool | It went down to 0 °C or below in the current weather day (air temperature; ground frost can come a little earlier) |
+
 ### Events (raised on the simulation thread)
 | Event | When |
 |---|---|
@@ -128,7 +146,11 @@ bool mine = (bool)claim.Invoke(null, new object[] { "fallingSnow", "Volumetric W
 ## 5. Things to keep in mind
 
 - Dynamic Climate stays quiet while the **Climate Control** mod is present: `SnowFromClimate` and
-  `GroundSnow` then stay at false / 0.
+  `GroundSnow` then stay at false / 0, and `TempAnomaly` / `WetDay` at 0 / false.
+- When **Season mod by Ronya** is enabled, Dynamic Climate claims `"groundSnow"` for it
+  (`GroundSnowDrawnBy` = `"Season mod by Ronya"`), so that mod alone colours the ground and the trees.
+  Dynamic Climate then does not read or write the grass texture at all (weather and temperature stay with Dynamic Climate).
+- `Season` for tropical cities follows each city's own wet and dry months (Bangkok and Nairobi differ).
 - Questions or requests for more fields: please ask on the Workshop page.
 
 ---
@@ -141,4 +163,6 @@ Dynamic Climate の状態は `DynamicClimate.ClimateBoard` という静的クラ
 - **雪が降っているか**: `PrecipitationIsSnow`（今の雨は雪として降る）と `SnowFalling`（実際に降っている）、強さは `SnowIntensity`。
 - **積雪**: `SnowLying`（雪が残る寒さが続いた）、`GroundSnow`（地面の白さ 0〜1）、`RoadSnow`（道路の雪）。
 - **通知**: `SnowChanged` は、降り始め・降り止み・積もり始め・解けたときに起こります。
+- **その日の天気（版3）**: `TempAnomaly`（平年より何℃暑いか寒いか）と `WetDay`（雨の日か）。「昼夜の10分の1」と「日付で1日」の長いほうごとに、都市の観測記録をもとに決め直します（バニラは約11日ごと、Real Time では毎日）。
+- **農業などのMod向け（版3）**: `RainRatioThisMonth` / `RainRatioLastMonth`（今月・先月の雨の日が平年の何倍か。1＝平年どおり）、`WeatherDaysThisMonth`（その元になった天気の日の数。バニラは1か月に約3回なので値は大きく動く。Real Time では約30回）、`MinTempToday`（その日の最低気温）、`FrostToday`（その日に0℃以下になったか）。
 - **描画の引き継ぎ**: `Claim("fallingSnow", "Mod名")` を呼ぶと、Dynamic Climate は雨粒を雪の見た目に切り替えなくなります。相手のModが自分で雪を描けます。`"groundSnow"` も同じしくみで、地面の白さを相手に任せます。やめるときは `Release` を呼びます。

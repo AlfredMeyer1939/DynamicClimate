@@ -1,4 +1,4 @@
-// Dynamic Climate & Seasons - snow on maps that are not winter maps
+// Dynamic Climate - snow on maps that are not winter maps
 // Falling snow and white ground for everyone; snow on roads only for Snowfall owners.
 // Falling snow: the game draws rain and snow with the same material and only switches a shader keyword
 //   (RainParticleProperties.OnEnable picks it from the map theme). We switch it while it is cold.
@@ -86,7 +86,10 @@ namespace DynamicClimate
 
             origTreatWetAsSnow = Singleton<NetManager>.instance.m_treatWetAsSnow;
 
-            if (Settings.I.SnowGround)
+            // When another mod draws the ground (Season mod by Ronya claims "groundSnow" before we start), do not even
+            // read the grass texture: it may already be that mod's winter texture, and putting it back later would
+            // leave the ground white after winter.
+            if (Settings.I.SnowGround && ClimateBoard.GroundSnowOurs)
             {
                 try { PrepareGround(); }
                 catch (Exception ex) { Debug.LogWarning("[DynamicClimate] snow ground: " + ex); groundReady = false; }
@@ -111,9 +114,17 @@ namespace DynamicClimate
                 }
                 if (groundReady)
                 {
-                    if (GroundTestMode != appliedTestMode) ApplyGroundTest(GroundTestMode);
-                    if (appliedTestMode == 0) UpdateGround(Settings.I.SnowGround && ClimateBoard.GroundSnowOurs ? e.GroundSnow : 0f);
-                    if (ClimateBoard.GroundSnowOurs) WatchGround();   // a mod that drew the ground itself keeps its texture
+                    if (ClimateBoard.GroundSnowOurs)
+                    {
+                        if (GroundTestMode != appliedTestMode) ApplyGroundTest(GroundTestMode);
+                        if (appliedTestMode == 0) UpdateGround(Settings.I.SnowGround ? e.GroundSnow : 0f);
+                        WatchGround();
+                    }
+                    else if (lastSetGrass != null)
+                    {
+                        // another mod took the ground over: give back what we changed once, then keep our hands off
+                        if (!blending) { ApplyGround(0f); lastSetGrass = null; appliedGround = 0f; blendReady = false; }
+                    }
                 }
             }
             catch (Exception ex)
@@ -358,7 +369,7 @@ namespace DynamicClimate
                 }
                 if (spindle != null && fSpindleWinter != null) fSpindleWinter.SetValue(spindle, origSpindleWinter);
                 if (Singleton<NetManager>.exists) Singleton<NetManager>.instance.m_treatWetAsSnow = origTreatWetAsSnow;
-                if (groundReady) ApplyGround(0f);
+                if (groundReady && lastSetGrass != null) ApplyGround(0f);   // only if we changed the ground
                 if (blended != null) Destroy(blended);
                 if (testTex != null) Destroy(testTex);
                 GroundTestMode = 0;

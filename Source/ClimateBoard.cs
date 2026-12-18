@@ -20,11 +20,13 @@ namespace DynamicClimate
     ///
     /// Version 2 adds the snow fields and the drawing hand-off (Claim / Release): a mod that draws
     /// weather itself can take over drawing the falling snow or the white ground, and this mod then
-    /// leaves that part alone. Full guide: API.md next to the source.
+    /// leaves that part alone. Version 3 adds today's weather (TempAnomaly, WetDay) and values for farming
+    /// mods (RainRatioThisMonth / LastMonth, MinTempToday, FrostToday).
+    /// Full guide: API.md next to the source.
     /// </summary>
     public static class ClimateBoard
     {
-        public const int Version = 2;
+        public const int Version = 3;
 
         public static bool Active;
 
@@ -46,6 +48,17 @@ namespace DynamicClimate
         public static float NormalMin;      // 1981-2010 mean daily min for this time of year
         public static float Warming;        // total warming of this city
         public static float WarmingNow;     // warming applied at this time of year (seasonal)
+
+        // today's weather (version 3): Dynamic Climate decides a "weather day" a few times per day/night cycle
+        public static float TempAnomaly;    // C: how much warmer (+) or colder (-) than normal today is
+        public static bool WetDay;          // today is a rain (or snow) day
+
+        // for farming mods (version 3)
+        public static float RainRatioThisMonth = 1f; // rain days this month against the normal (1 = normal, 0.5 = half, up to 5)
+        public static float RainRatioLastMonth = 1f; // the same for the month before
+        public static int WeatherDaysThisMonth;      // how many weather days RainRatioThisMonth is based on (about 2 - 3 a month)
+        public static float MinTempToday;            // C: lowest temperature in the current weather day
+        public static bool FrostToday;               // it went down to 0 C or below in the current weather day
 
         // weather, 0 - 1 (copied from the game's WeatherManager)
         public static float Rain;
@@ -94,6 +107,13 @@ namespace DynamicClimate
             SouthernHemisphere = e.City.Southern;
             Tropical = e.City.Tropical;
             Temperature = e.CurrentTemperature;
+            TempAnomaly = e.TempAnomaly;
+            WetDay = Settings.I.DayToDay && e.WetDay;
+            RainRatioThisMonth = e.RainRatioThisMonth;
+            RainRatioLastMonth = e.RainRatioLastMonth;
+            WeatherDaysThisMonth = e.WeatherDaysThisMonth;
+            MinTempToday = e.MinTempToday < 90f ? e.MinTempToday : e.CurrentTemperature;
+            FrostToday = e.FrostToday;
             NormalMax = e.NormalMax;
             NormalMin = e.NormalMin;
             Warming = e.Warming;
@@ -177,6 +197,7 @@ namespace DynamicClimate
         internal static void Clear()
         {
             Active = false;
+            TempAnomaly = 0f; WetDay = false; FrostToday = false; RainRatioThisMonth = 1f; RainRatioLastMonth = 1f; WeatherDaysThisMonth = 0;
             SnowFalling = false; SnowIntensity = 0f; SnowFromClimate = false; SnowLying = false; GroundSnow = 0f; RoadSnow = false;
         }
 

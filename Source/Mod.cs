@@ -1,4 +1,4 @@
-// Dynamic Climate & Seasons - seasons, temperature, weather and global warming for Cities: Skylines (CS1)
+// Dynamic Climate - seasons, temperature, weather and global warming for Cities: Skylines (CS1)
 // NOTE: built with the C# 3 compiler (see build.ps1): no string interpolation, no "?.",
 // no expression-bodied members, no optional parameters.
 // No HarmonyLib types in this file (see Patcher.cs).
@@ -19,7 +19,7 @@ namespace DynamicClimate
 
         public string Name
         {
-            get { return "Dynamic Climate & Seasons"; }
+            get { return "Dynamic Climate"; }
         }
 
         public string Description
@@ -47,7 +47,7 @@ namespace DynamicClimate
             Settings s = Settings.I;
 
             // ---------------------------------------------------------------- general
-            UIHelperBase g = helper.AddGroup("Dynamic Climate & Seasons");
+            UIHelperBase g = helper.AddGroup("Dynamic Climate");
             g.AddDropdown(L.T("言語(設定を開き直すと反映)", "Language (reopen the options to apply)"),
                 new string[] { L.T("ゲームに合わせる", "Follow the game"), "日本語", "English" }, s.Language,
                 delegate(int v) { s.Language = v; s.Save(); });
@@ -145,6 +145,9 @@ namespace DynamicClimate
                 0f, 2f, 0.05f, s.Snow, "0%", true, delegate(float v) { s.Snow = v; s.Save(); });
             Slider(g, L.T("霧", "Fog"), L.T("100% = マップの標準", "100% = the map's default"),
                 0f, 2f, 0.05f, s.Fog, "0%", true, delegate(float v) { s.Fog = v; s.Save(); });
+            g.AddCheckbox(L.T("日ごとの天気の変化(都市の観測記録から。雨の続き方と気温の振れ幅)",
+                              "Day-to-day weather (rain spells and warm or cool days, from city records)"),
+                s.DayToDay, delegate(bool v) { s.DayToDay = v; s.Save(); });
             Slider(g, L.T("雷", "Thunderstorms"), L.T("100% = ゲームの標準。夏や台風の季節は多め", "100% = the game's default. More in summer and typhoon season"),
                 0f, 2f, 0.05f, s.Thunder, "0%", true, delegate(float v) { s.Thunder = v; s.Save(); });
 
@@ -201,8 +204,8 @@ namespace DynamicClimate
                     src.autoSize = false;
                     src.autoHeight = true;
                     src.width = 650f;
-                    src.text = L.T("1981〜2010年の平年値。各国の気象機関(気象庁、フランス気象局、NOAA、ロシア水文気象局、インド気象局、タイ気象局、オーストラリア気象局)の公式データと観測記録から。緯度の係数は NASA GISTEMP v4(緯度帯ごとの年平均、1951〜1980年と2001〜2020年の差)から。",
-                                   "1981-2010 normals from national weather services (JMA, Meteo-France, NOAA, Roshydromet, IMD, TMD, BoM): official normals and daily records. Latitude factors from NASA GISTEMP v4 zonal annual means (2001-2020 against 1951-1980).");
+                    src.text = L.T("1981〜2010年の平年値。各国の気象機関(気象庁、フランス気象局、NOAA、ロシア水文気象局、インド気象局、タイ気象局、オーストラリア気象局、ノルウェー気象研究所、イタリア空軍気象局、ブラジル気象局、中国気象局、ケニア気象局)の公式データと観測記録から。日ごとの天気の変わりやすさは、同じ観測所の毎日の記録(NOAA GHCN-Daily と GSOD)から。緯度の係数は NASA GISTEMP v4(緯度帯ごとの年平均、1951〜1980年と2001〜2020年の差)から。",
+                                   "1981-2010 normals from national weather services (JMA, Meteo-France, NOAA, Roshydromet, IMD, TMD, BoM, MET Norway, Aeronautica Militare, INMET, CMA, Kenya Meteorological Department): official normals and daily records. Day-to-day weather from the same stations' daily records (NOAA GHCN-Daily and GSOD). Latitude factors from NASA GISTEMP v4 zonal annual means (2001-2020 against 1951-1980).");
                 }
             }
 

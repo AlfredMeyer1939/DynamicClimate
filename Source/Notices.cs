@@ -212,12 +212,13 @@ namespace DynamicClimate
             CityClimate c = e.City;
 
             // seasons
-            float[] starts = c.Tropical ? new float[] { 2f, 4f, 10f } : new float[] { 2f, 5f, 8f, 11f };
-            for (int i = 0; i < starts.Length; i++)
+            // a season starts at the beginning of every month whose season differs from the month before
+            for (int m = 0; m < 12; m++)
             {
-                SeasonKind k = e.SeasonAt(starts[i] + 0.01f);
-                if (Crossed(prev, cur, starts[i] - lead)) Post(UpcomingSeason(k));
-                if (Crossed(prev, cur, starts[i])) ClimateBoard.RaiseSeasonChanged();
+                SeasonKind k = e.SeasonAt(m + 0.01f);
+                if (k == e.SeasonAt(m - 0.99f + 12f)) continue;
+                if (Crossed(prev, cur, m - lead)) Post(UpcomingSeason(k));
+                if (Crossed(prev, cur, m)) ClimateBoard.RaiseSeasonChanged();
             }
 
             // special periods
