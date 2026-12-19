@@ -1,4 +1,4 @@
-// Dynamic Climate - seasons, temperature, weather and global warming for Cities: Skylines (CS1)
+﻿// Dynamic Climate - seasons, temperature, weather and global warming for Cities: Skylines (CS1)
 // NOTE: built with the C# 3 compiler (see build.ps1): no string interpolation, no "?.",
 // no expression-bodied members, no optional parameters.
 // No HarmonyLib types in this file (see Patcher.cs).
@@ -37,7 +37,8 @@ namespace DynamicClimate
             if (HarmonyHelper.IsHarmonyInstalled) Patcher.UnpatchAll();
         }
 
-        int factorCity;
+        int factorIndex;                 // 0 = the climate city chosen above, 1.. = ClimateData.Cities[i - 1]
+        UIDropDown factorDropdown;
         UISlider latSlider;
         bool settingFactors;
         UISlider[] factorSliders = new UISlider[4];
@@ -64,6 +65,8 @@ namespace DynamicClimate
                 s.City = ids[Mathf.Clamp(v, 0, ids.Count - 1)];
                 s.Save();
                 if (ClimateEngine.Instance != null) ClimateEngine.Instance.ReloadCity();
+                RefreshFollowItem();
+                if (factorIndex == 0) ShowFactors();
             });
             if (ShowSeasonModeOption)
             {
@@ -87,19 +90,21 @@ namespace DynamicClimate
                 s.Recovery, delegate(int v) { s.Recovery = v; s.Save(); });
 
             List<string> cityNames = new List<string>();
+            cityNames.Add(FollowItemText());
             foreach (CityClimate c in ClimateData.Cities) cityNames.Add(c.Name(L.Ja));
-            factorCity = 0;
-            g.AddDropdown(L.T("上がりやすさ(緯度・季節): 都市", "Warming factors (latitude, season): city"), cityNames.ToArray(), 0, delegate(int v)
+            factorIndex = 0;
+            factorDropdown = g.AddDropdown(L.T("上がりやすさ(緯度・季節)を見る・変える都市", "Warming factors (latitude, season) shown for"), cityNames.ToArray(), 0, delegate(int v)
             {
-                factorCity = Mathf.Clamp(v, 0, ClimateData.Cities.Count - 1);
+                factorIndex = Mathf.Clamp(v, 0, ClimateData.Cities.Count);
                 ShowFactors();
-            });
+            }) as UIDropDown;
             latSlider = Slider(g, L.T("緯度の係数", "Latitude factor"),
                 L.T("1.0 = 世界平均。北の高い緯度ほど大きく、熱帯ほど小さい。NASAの観測から決めた初期値", "1.0 = world average. Higher in the far north, lower in the tropics. Defaults from NASA observations"),
-                0f, 3f, 0.1f, s.GetLatFactor(ClimateData.Cities[0]), "0.0", false, delegate(float v)
+                0f, 3f, 0.1f, s.GetLatFactor(FactorCityOr0()), "0.0", false, delegate(float v)
                 {
                     if (settingFactors) return;
-                    s.SetLatFactor(ClimateData.Cities[factorCity], v);
+                    if (FactorCity() == null) return;
+                    s.SetLatFactor(FactorCity(), v);
                     s.Save();
                 });
             string[] seasonNames = { L.T("12〜2月", "Dec-Feb"), L.T("3〜5月", "Mar-May"), L.T("6〜8月", "Jun-Aug"), L.T("9〜11月", "Sep-Nov") };
@@ -107,17 +112,20 @@ namespace DynamicClimate
             {
                 int season = i;
                 factorSliders[i] = Slider(g, seasonNames[i], L.T("1.0 = 標準。観測から決めた初期値", "1.0 = average. Defaults come from observations"),
-                    0f, 2f, 0.1f, s.GetWarmFactors(ClimateData.Cities[0])[i], "0.0", false, delegate(float v)
+                    0f, 2f, 0.1f, s.GetWarmFactors(FactorCityOr0())[i], "0.0", false, delegate(float v)
                     {
                         if (settingFactors) return;
-                        s.SetWarmFactor(ClimateData.Cities[factorCity], season, v);
+                        if (FactorCity() == null) return;
+                        s.SetWarmFactor(FactorCity(), season, v);
                         s.Save();
                     });
             }
             g.AddButton(L.T("この都市を初期値に戻す", "Reset this city to the defaults"), delegate()
             {
-                s.WarmFactors.Remove(ClimateData.Cities[factorCity].Id);
-                s.LatFactors.Remove(ClimateData.Cities[factorCity].Id);
+                CityClimate fc = FactorCity();
+                if (fc == null) return;
+                s.WarmFactors.Remove(fc.Id);
+                s.LatFactors.Remove(fc.Id);
                 s.Save();
                 ShowFactors();
             });
@@ -160,7 +168,7 @@ namespace DynamicClimate
             Slider(g, L.T("積もり始めるまでの氷点下の雪(昼夜の回数)", "Snowfall below 0°C before snow settles (day/night cycles)"),
                 L.T("氷点下で雪がこれだけ降り続くと、積もり始める。0.1 = 暦で4〜5日(最高速で約1分半)", "When it keeps snowing below 0°C this long, snow starts to lie. 0.1 = about 4-5 days on the calendar (1.5 minutes at top speed)"),
                 0f, 1f, 0.05f, s.SnowStickCycles, "0.00", false, delegate(float v) { s.SnowStickCycles = v; s.Save(); });
-            g.AddCheckbox(L.T("雪が積もると地面を白くする", "Turn the ground white under lying snow"), s.SnowGround,
+            g.AddCheckbox(L.T("雪が積もると地面を白くする(Season mod by Ronya が有効なときはRonyaに任せる)", "Turn the ground white under lying snow (left to Season mod by Ronya when it is on)"), s.SnowGround,
                 delegate(bool v) { s.SnowGround = v; s.Save(); });
             bool owned = ClimateEngine.SnowfallOwned();
             UIComponent roads = g.AddCheckbox(owned
@@ -210,6 +218,21 @@ namespace DynamicClimate
             }
 
             WidenControls(helper);
+            ShowFactors();
+            // With "Auto" the climate city is known only once a city is loaded: refresh when the options are shown again.
+            try
+            {
+                UIHelper uh2 = helper as UIHelper;
+                UIComponent root = uh2 != null ? uh2.self as UIComponent : null;
+                if (root != null)
+                    root.eventVisibilityChanged += delegate(UIComponent comp, bool visible)
+                    {
+                        if (!visible) return;
+                        RefreshFollowItem();
+                        if (factorIndex == 0) ShowFactors();
+                    };
+            }
+            catch (Exception e) { Debug.LogWarning("[DynamicClimate] options refresh: " + e.Message); }
         }
 
         /// <summary>
@@ -243,13 +266,55 @@ namespace DynamicClimate
             catch (Exception e) { Debug.LogWarning("[DynamicClimate] options layout: " + e.Message); }
         }
 
+        /// <summary>The climate city in use: the one chosen above, or with "Auto" the one the loaded city got from its map theme.
+        /// Null with "Auto" before a city is loaded.</summary>
+        static CityClimate ClimateCity()
+        {
+            string id = Settings.I.City;
+            if (id != "auto")
+                foreach (CityClimate c in ClimateData.Cities) if (c.Id == id) return c;
+            return ClimateEngine.Instance != null ? ClimateEngine.Instance.City : null;
+        }
+
+        CityClimate FactorCity()
+        {
+            if (factorIndex == 0) return ClimateCity();
+            return ClimateData.Cities[Mathf.Clamp(factorIndex - 1, 0, ClimateData.Cities.Count - 1)];
+        }
+
+        CityClimate FactorCityOr0()
+        {
+            CityClimate c = FactorCity();
+            return c ?? ClimateData.Cities[0];
+        }
+
+        static string FollowItemText()
+        {
+            CityClimate c = ClimateCity();
+            if (c != null) return L.T("上の気候の都市に合わせる(", "Same as the climate city (") + c.Name(L.Ja) + ")";
+            return L.T("上の気候の都市に合わせる(自動: 街を開くと決まる)", "Same as the climate city (Auto: set when a city loads)");
+        }
+
+        void RefreshFollowItem()
+        {
+            if (factorDropdown == null) return;
+            string[] items = factorDropdown.items;
+            if (items == null || items.Length == 0) return;
+            items[0] = FollowItemText();
+            factorDropdown.items = items;
+            factorDropdown.Invalidate();
+        }
+
         void ShowFactors()
         {
-            float[] f = Settings.I.GetWarmFactors(ClimateData.Cities[factorCity]);
+            CityClimate c = FactorCity();
+            bool ok = c != null;
+            if (!ok) c = ClimateData.Cities[0];
+            float[] f = Settings.I.GetWarmFactors(c);
             settingFactors = true;
-            if (latSlider != null) latSlider.value = Settings.I.GetLatFactor(ClimateData.Cities[factorCity]);
+            if (latSlider != null) { latSlider.value = Settings.I.GetLatFactor(c); latSlider.isEnabled = ok; }
             for (int i = 0; i < 4; i++)
-                if (factorSliders[i] != null) factorSliders[i].value = f[i];
+                if (factorSliders[i] != null) { factorSliders[i].value = f[i]; factorSliders[i].isEnabled = ok; }
             settingFactors = false;
         }
 
