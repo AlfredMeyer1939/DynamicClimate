@@ -30,10 +30,12 @@ namespace DynamicClimate
         public void OnEnabled()
         {
             HarmonyHelper.DoOnHarmonyReady(delegate() { Patcher.PatchAll(); });
+            WorkshopUpdateRepair.Enable();
         }
 
         public void OnDisabled()
         {
+            WorkshopUpdateRepair.Disable();
             if (HarmonyHelper.IsHarmonyInstalled) Patcher.UnpatchAll();
         }
 
