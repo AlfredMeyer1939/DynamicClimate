@@ -168,7 +168,7 @@ namespace DynamicClimate
             Slider(g, L.T("積もり始めるまでの氷点下の雪(昼夜の回数)", "Snowfall below 0°C before snow settles (day/night cycles)"),
                 L.T("氷点下で雪がこれだけ降り続くと、積もり始める。0.1 = 暦で4〜5日(最高速で約1分半)", "When it keeps snowing below 0°C this long, snow starts to lie. 0.1 = about 4-5 days on the calendar (1.5 minutes at top speed)"),
                 0f, 1f, 0.05f, s.SnowStickCycles, "0.00", false, delegate(float v) { s.SnowStickCycles = v; s.Save(); });
-            g.AddCheckbox(L.T("雪が積もると地面を白くする(Season mod by Ronya が有効なときはRonyaに任せる)", "Turn the ground white under lying snow (left to Season mod by Ronya when it is on)"), s.SnowGround,
+            g.AddCheckbox(L.T("雪が積もると地面を白くする(Season mod by Ronya 使用時は無効)", "Turn the ground white under lying snow (not with Season mod by Ronya)"), s.SnowGround,
                 delegate(bool v) { s.SnowGround = v; s.Save(); });
             bool owned = ClimateEngine.SnowfallOwned();
             UIComponent roads = g.AddCheckbox(owned
@@ -291,8 +291,8 @@ namespace DynamicClimate
         static string FollowItemText()
         {
             CityClimate c = ClimateCity();
-            if (c != null) return L.T("上の気候の都市に合わせる(", "Same as the climate city (") + c.Name(L.Ja) + ")";
-            return L.T("上の気候の都市に合わせる(自動: 街を開くと決まる)", "Same as the climate city (Auto: set when a city loads)");
+            if (c != null) return L.T("気候の都市に合わせる(", "Same as the climate city (") + c.Name(L.Ja) + ")";
+            return L.T("気候の都市に合わせる(自動: 街を開くと決定)", "Same as the climate city (Auto: set on load)");
         }
 
         void RefreshFollowItem()
