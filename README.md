@@ -1,4 +1,4 @@
-# Dynamic Climate
+# Dynamic Climate & Seasons
 
 A Cities: Skylines (CS1) mod: real seasons, 15 real climates, day-to-day weather, snow on any map, pollution-driven global warming and air conditioning. Works alongside Season mod by Ronya (it leaves the ground and tree colours to that mod).
 

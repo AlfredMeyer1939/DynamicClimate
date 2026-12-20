@@ -1,4 +1,4 @@
-// Dynamic Climate - snow on maps that are not winter maps
+// Dynamic Climate & Seasons - snow on maps that are not winter maps
 // Falling snow and white ground for everyone; snow on roads only for Snowfall owners.
 // Falling snow: the game draws rain and snow with the same material and only switches a shader keyword
 //   (RainParticleProperties.OnEnable picks it from the map theme). We switch it while it is cold.

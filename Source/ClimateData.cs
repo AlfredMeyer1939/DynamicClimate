@@ -1,4 +1,4 @@
-// Dynamic Climate - climate presets
+// Dynamic Climate & Seasons - climate presets
 // NOTE: built with the C# 3 compiler (see build.ps1): no string interpolation, no "?.",
 // no expression-bodied members, no optional parameters.
 //

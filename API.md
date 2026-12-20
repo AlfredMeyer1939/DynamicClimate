@@ -1,4 +1,4 @@
-# Dynamic Climate — API for other mods
+# Dynamic Climate & Seasons — API for other mods
 
 Dynamic Climate publishes its climate and snow state on a static class, `DynamicClimate.ClimateBoard`.
 Your mod does **not** need a reference to Dynamic Climate: look the class up by name with reflection.

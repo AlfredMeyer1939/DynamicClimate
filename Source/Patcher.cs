@@ -1,4 +1,4 @@
-// Dynamic Climate - Harmony patch for air conditioning
+// Dynamic Climate & Seasons - Harmony patch for air conditioning
 // Needs the "Harmony" mod by boformer (Steam Workshop 2040656402); CitiesHarmony.API (MIT) finds it.
 // Kept apart from the IUserMod class so the mod still loads when Harmony is missing.
 using System;

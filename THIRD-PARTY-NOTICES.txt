@@ -1,4 +1,4 @@
-Dynamic Climate ships CitiesHarmony.API.dll (version 2.2.0) by boformer.
+Dynamic Climate & Seasons ships CitiesHarmony.API.dll (version 2.2.0) by boformer.
 https://github.com/boformer/CitiesHarmony
 
 MIT License

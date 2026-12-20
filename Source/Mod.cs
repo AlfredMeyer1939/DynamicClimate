@@ -1,4 +1,4 @@
-﻿// Dynamic Climate - seasons, temperature, weather and global warming for Cities: Skylines (CS1)
+﻿// Dynamic Climate & Seasons - seasons, temperature, weather and global warming for Cities: Skylines (CS1)
 // NOTE: built with the C# 3 compiler (see build.ps1): no string interpolation, no "?.",
 // no expression-bodied members, no optional parameters.
 // No HarmonyLib types in this file (see Patcher.cs).
@@ -19,7 +19,7 @@ namespace DynamicClimate
 
         public string Name
         {
-            get { return "Dynamic Climate"; }
+            get { return "Dynamic Climate & Seasons"; }
         }
 
         public string Description
@@ -48,7 +48,7 @@ namespace DynamicClimate
             Settings s = Settings.I;
 
             // ---------------------------------------------------------------- general
-            UIHelperBase g = helper.AddGroup("Dynamic Climate");
+            UIHelperBase g = helper.AddGroup("Dynamic Climate & Seasons");
             g.AddDropdown(L.T("言語(設定を開き直すと反映)", "Language (reopen the options to apply)"),
                 new string[] { L.T("ゲームに合わせる", "Follow the game"), "日本語", "English" }, s.Language,
                 delegate(int v) { s.Language = v; s.Save(); });
